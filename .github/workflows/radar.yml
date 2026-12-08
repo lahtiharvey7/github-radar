@@ -1,0 +1,51 @@
+name: Weekly radar
+
+on:
+  schedule:
+    # Mondays 13:17 UTC (7:17 am Central in winter)
+    - cron: "17 13 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["radar/**", "tests/**", "config.json"]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -v
+
+  sweep:
+    needs: test
+    # Pushes only run the tests; the digest is filed on schedule or by hand.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sweep GitHub and file the digest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m radar
+      - name: Save state for next week
+        run: |
+          git config user.name "github-radar"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state
+          git diff --cached --quiet || git commit -m "Update radar state [skip ci]"
+          git push

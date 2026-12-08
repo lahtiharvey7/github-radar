@@ -1,0 +1,82 @@
+import unittest
+
+from radar.digest import render
+from radar.parsers import diff_offers, parse_pack_offers, parse_trending, usd_amount
+
+TRENDING = """
+<article class="Box-row">
+  <h2 class="h3 lh-condensed"><a href="/acme/widget" class="Link">acme / widget</a></h2>
+  <p class="col-9 color-fg-muted my-1 pr-4">A &amp; B tool</p>
+  <span itemprop="programmingLanguage">Python</span>
+  <span class="d-inline-block float-sm-right">1,234 stars this week</span>
+</article>
+<article class="Box-row">
+  <h2 class="h3"><a href="/foo/bar">foo / bar</a></h2>
+  <span class="d-inline-block float-sm-right">87 stars this week</span>
+</article>
+"""
+
+PACK = """
+<h4 class="f5">About Name.com</h4><p class="mb-3">Domains</p>
+<h5>Offer</h5><p>Free domain for a year <img src="https://x/y?sig=abc"></p>
+<p>Get help at Name.com support</p>
+<h4 class="f5">About Heroku</h4><p>PaaS</p><p>$13 per month for 24 months</p>
+"""
+
+
+class TrendingTests(unittest.TestCase):
+    def test_parses_rows(self):
+        rows = parse_trending(TRENDING)
+        self.assertEqual([r["name"] for r in rows], ["acme/widget", "foo/bar"])
+        self.assertEqual(rows[0]["period_stars"], 1234)
+        self.assertEqual(rows[0]["description"], "A & B tool")
+        self.assertEqual(rows[0]["language"], "Python")
+        self.assertEqual(rows[1]["description"], "")
+
+    def test_empty_page(self):
+        self.assertEqual(parse_trending("<html></html>"), [])
+
+
+class PackTests(unittest.TestCase):
+    def test_offers_and_diff(self):
+        offers = parse_pack_offers(PACK)
+        self.assertEqual(set(offers), {"Name.com", "Heroku"})
+        self.assertNotIn("sig=", offers["Name.com"])
+        newer = dict(offers, Heroku="$5 per month", Stripe="credits")
+        del newer["Name.com"]
+        self.assertEqual(diff_offers(offers, newer),
+                         {"added": ["Stripe"], "removed": ["Name.com"], "changed": ["Heroku"]})
+
+
+class BountyTests(unittest.TestCase):
+    def test_usd(self):
+        self.assertEqual(usd_amount("[$250] Fix login bug"), 250)
+        self.assertEqual(usd_amount("Bounty $1,500 for parser"), 1500)
+        self.assertEqual(usd_amount("Reward: 300 USD"), 300)
+
+    def test_rejects_crypto_and_missing(self):
+        self.assertIsNone(usd_amount("Bounty 1 of 3: Contract review - 5 USDC"))
+        self.assertIsNone(usd_amount("[100 JNZ] Discord bot example"))
+        self.assertIsNone(usd_amount("$50 in ETH for docs"))
+        self.assertIsNone(usd_amount("Add dark mode"))
+
+
+class DigestTests(unittest.TestCase):
+    def test_render_handles_empty_sources(self):
+        cfg = {"rising": {"days": 7}, "breakout": {"days": 30}, "topic_pulse": {"days": 30},
+               "bounties": {"min_usd": 50}}
+        text = render({"config": cfg, "date": "2026-12-08", "pack_diff": None}, set(), ["trending: boom"])
+        self.assertIn("Nothing this week", text)
+        self.assertIn("trending: boom", text)
+
+    def test_marks_new_repos(self):
+        cfg = {"rising": {"days": 7}, "breakout": {"days": 30}, "topic_pulse": {"days": 30},
+               "bounties": {"min_usd": 50}}
+        row = {"name": "a/b", "stars": 10, "language": "Go", "license": "MIT", "description": "x|y"}
+        text = render({"config": cfg, "date": "d", "rising_week": [row], "pack_diff": None}, {"c/d"}, [])
+        self.assertIn("a/b](https://github.com/a/b) 🆕", text)
+        self.assertIn("x\\|y", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,111 @@
+"""Run the weekly sweep: python -m radar [--dry-run]."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import sys
+
+from . import github_api as gh
+from . import sources
+from .digest import render
+from .parsers import diff_offers
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+STATE = ROOT / "state"
+
+
+def load_json(path: pathlib.Path, default):
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def collect(cfg: dict) -> tuple[dict, list[str]]:
+    data: dict = {"config": cfg, "date": dt.date.today().isoformat()}
+    errors: list[str] = []
+
+    def attempt(label, fn, *args):
+        try:
+            return fn(*args)
+        except Exception as err:  # one broken source must not sink the digest
+            errors.append(f"{label}: {type(err).__name__}: {str(err)[:160]}")
+            return None
+
+    r, b = cfg["rising"], cfg["breakout"]
+    data["rising_week"] = attempt("rising", sources.rising_repos, r["days"], r["min_stars"], r["limit"]) or []
+    data["rising_month"] = attempt("breakout", sources.rising_repos, b["days"], b["min_stars"], b["limit"]) or []
+    t = cfg["trending"]
+    data["trending"] = attempt("trending", sources.trending, t["period"], t["limit"]) or []
+    tp = cfg["topic_pulse"]
+    if tp["topics"]:
+        data["topic_pulse"] = attempt("topic pulse", sources.topic_pulse, tp["topics"], tp["days"], tp["per_topic"]) or {}
+    data["releases"] = attempt("releases", sources.recent_releases, cfg["release_watch"], cfg["rising"]["days"]) or []
+    errors += [f"release watch {r['repo']}: {r['error']}" for r in data["releases"] if "error" in r]
+    bo = cfg["bounties"]
+    data["bounties"] = attempt("bounties", sources.usd_bounties, bo["days"], bo["min_usd"], bo["limit"]) or []
+
+    offers = attempt("student pack", sources.pack_offers)
+    if offers:
+        old = load_json(STATE / "pack_offers.json", None)
+        data["pack_first_run"] = old is None
+        data["pack_diff"] = diff_offers(old or offers, offers)
+        data["pack_count"] = len(offers)
+        data["_offers"] = offers
+    else:
+        data["pack_diff"] = None
+    return data, errors
+
+
+def listed_names(data: dict) -> set[str]:
+    names = {r["name"] for key in ("rising_week", "rising_month", "trending") for r in data.get(key, [])}
+    for rows in data.get("topic_pulse", {}).values():
+        names |= {r["name"] for r in rows}
+    return names
+
+
+def file_issue(repo: str, title: str, body: str, label: str) -> str:
+    try:
+        gh.request("POST", f"/repos/{repo}/labels",
+                   body={"name": label, "color": "0e8a16", "description": "Weekly GitHub Radar digest"})
+    except gh.GitHubError:
+        pass  # label already exists
+    for old in gh.get(f"/repos/{repo}/issues", labels=label, state="open", per_page=20):
+        gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})
+    issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body, "labels": [label]})
+    return issue["html_url"]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="print the digest instead of filing an issue")
+    args = parser.parse_args()
+
+    cfg = json.loads((ROOT / "config.json").read_text())
+    seen = set(load_json(STATE / "seen.json", []))
+    data, errors = collect(cfg)
+    body = render(data, seen, errors)
+    title = f"GitHub Radar: week of {data['date']}"
+
+    if args.dry_run:
+        print(f"# {title}\n\n{body}")
+        return 0
+
+    repo = os.environ["GITHUB_REPOSITORY"]
+    url = file_issue(repo, title, body, cfg.get("issue_label", "radar"))
+    print(f"Filed {url}")
+
+    STATE.mkdir(exist_ok=True)
+    (STATE / "seen.json").write_text(json.dumps(sorted(seen | listed_names(data)), indent=0))
+    if data.get("_offers"):
+        (STATE / "pack_offers.json").write_text(json.dumps(data["_offers"], indent=1, sort_keys=True))
+    # Fail loudly only if every source failed, so a partial week still files.
+    return 1 if len(errors) >= 6 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,28 @@
+{
+  "issue_label": "radar",
+  "rising": {"days": 7, "min_stars": 100, "limit": 20},
+  "breakout": {"days": 30, "min_stars": 1000, "limit": 15},
+  "trending": {"period": "weekly", "limit": 25},
+  "topic_pulse": {
+    "days": 30,
+    "per_topic": 5,
+    "topics": [
+      "ai-agents", "mcp", "automation", "workflow-automation", "self-hosted",
+      "saas", "developer-tools", "video-generation", "no-code", "open-source-alternative"
+    ]
+  },
+  "release_watch": [
+    "NousResearch/hermes-agent",
+    "n8n-io/n8n",
+    "harry0703/MoneyPrinterTurbo",
+    "chatwoot/chatwoot",
+    "anthropics/skills",
+    "langfuse/langfuse",
+    "coollabsio/coolify",
+    "remotion-dev/remotion",
+    "browser-use/browser-use",
+    "SYSTRAN/faster-whisper",
+    "hexgrad/kokoro"
+  ],
+  "bounties": {"days": 30, "min_usd": 50, "limit": 20}
+}
