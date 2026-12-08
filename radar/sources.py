@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 from . import github_api as gh
-from .parsers import parse_pack_offers, parse_trending, usd_amount
+from .parsers import is_spam, parse_pack_offers, parse_trending, usd_amount
 
 
 def _repo_row(item: dict) -> dict:
@@ -20,12 +20,17 @@ def _repo_row(item: dict) -> dict:
     }
 
 
+def _clean(items: list[dict], limit: int) -> list[dict]:
+    rows = [_repo_row(i) for i in items]
+    return [r for r in rows if not is_spam(r["name"], r["description"])][:limit]
+
+
 def rising_repos(days: int, min_stars: int, limit: int) -> list[dict]:
     """New repos across all of GitHub, ranked by stars gained since creation."""
     since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
     items = gh.search("repositories", f"created:>{since} stars:>{min_stars}",
-                      sort="stars", per_page=limit)
-    return [_repo_row(i) for i in items]
+                      sort="stars", per_page=min(limit + 15, 100))
+    return _clean(items, limit)
 
 
 def topic_pulse(topics: list[str], days: int, per_topic: int) -> dict[str, list[dict]]:
@@ -33,17 +38,18 @@ def topic_pulse(topics: list[str], days: int, per_topic: int) -> dict[str, list[
     out = {}
     for topic in topics:
         items = gh.search("repositories", f"topic:{topic} created:>{since}",
-                          sort="stars", per_page=per_topic)
-        out[topic] = [_repo_row(i) for i in items]
+                          sort="stars", per_page=per_topic + 15)
+        out[topic] = _clean(items, per_topic)
     return out
 
 
 def trending(period: str, limit: int) -> list[dict]:
     page = gh.fetch_text(f"https://github.com/trending?since={period}")
-    return parse_trending(page)[:limit]
+    rows = [r for r in parse_trending(page) if not is_spam(r["name"], r["description"])]
+    return rows[:limit]
 
 
-def recent_releases(repos: list[str], days: int) -> list[dict]:
+def recent_releases(repos: list[str], days: int, per_repo: int = 2) -> list[dict]:
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
     found = []
     for repo in repos:
@@ -52,13 +58,14 @@ def recent_releases(repos: list[str], days: int) -> list[dict]:
         except gh.GitHubError as err:
             found.append({"repo": repo, "error": str(err)[:120]})
             continue
+        recent = []
         for rel in releases:
             published = rel.get("published_at")
             if not published or rel.get("draft"):
                 continue
             when = dt.datetime.fromisoformat(published.replace("Z", "+00:00"))
             if when >= cutoff:
-                found.append({
+                recent.append({
                     "repo": repo,
                     "tag": rel.get("tag_name", ""),
                     "name": (rel.get("name") or "").strip(),
@@ -66,6 +73,12 @@ def recent_releases(repos: list[str], days: int) -> list[dict]:
                     "date": published[:10],
                     "prerelease": rel.get("prerelease", False),
                 })
+        # Busy repos ship many tags a week: keep the newest stable ones, then pre-releases.
+        recent.sort(key=lambda r: (r["prerelease"], r["date"] and -int(r["date"].replace("-", ""))))
+        shown = recent[:per_repo]
+        if len(recent) > per_repo:
+            shown[-1] = dict(shown[-1], more=len(recent) - per_repo)
+        found += shown
     return found
 
 

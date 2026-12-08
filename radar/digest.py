@@ -55,7 +55,8 @@ def render(data: dict, seen: set[str], errors: list[str]) -> str:
     if releases:
         for r in releases:
             pre = " (pre-release)" if r["prerelease"] else ""
-            lines.append(f"- **{r['repo']}** [{r['tag']}]({r['url']}){pre}, {r['date']}")
+            more = f" (+{r['more']} more this week)" if r.get("more") else ""
+            lines.append(f"- **{r['repo']}** [{r['tag']}]({r['url']}){pre}, {r['date']}{more}")
     else:
         lines.append("_No new releases._")
     lines.append("")

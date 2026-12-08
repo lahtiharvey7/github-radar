@@ -1,7 +1,7 @@
 import unittest
 
 from radar.digest import render
-from radar.parsers import diff_offers, parse_pack_offers, parse_trending, usd_amount
+from radar.parsers import diff_offers, is_spam, parse_pack_offers, parse_trending, usd_amount
 
 TRENDING = """
 <article class="Box-row">
@@ -33,6 +33,12 @@ class TrendingTests(unittest.TestCase):
         self.assertEqual(rows[0]["language"], "Python")
         self.assertEqual(rows[1]["description"], "")
 
+    def test_strips_button_labels_before_description(self):
+        page = """<article class="Box-row"><h2><a href="/VoltAgent/awesome-design-md">x</a></h2>
+        <p>Sponsor Star VoltAgent / awesome-design-md A collection of DESIGN.md files</p>
+        <span>6,680 stars this week</span></article>"""
+        self.assertEqual(parse_trending(page)[0]["description"], "A collection of DESIGN.md files")
+
     def test_empty_page(self):
         self.assertEqual(parse_trending("<html></html>"), [])
 
@@ -59,6 +65,12 @@ class BountyTests(unittest.TestCase):
         self.assertIsNone(usd_amount("[100 JNZ] Discord bot example"))
         self.assertIsNone(usd_amount("$50 in ETH for docs"))
         self.assertIsNone(usd_amount("Add dark mode"))
+
+
+class SpamTests(unittest.TestCase):
+    def test_spam(self):
+        self.assertTrue(is_spam("someone/coregold-usdt-vcc-openai-gpt6-billing-bypass-guide"))
+        self.assertFalse(is_spam("n8n-io/n8n", "Fair-code workflow automation"))
 
 
 class DigestTests(unittest.TestCase):

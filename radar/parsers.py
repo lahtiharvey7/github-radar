@@ -34,9 +34,13 @@ def parse_trending(page: str) -> list[dict]:
         desc = DESC.search(chunk)
         stars = PERIOD_STARS.search(chunk)
         lang = LANG.search(chunk)
+        owner, repo = m.group(1).split("/", 1)
+        text = strip_tags(desc.group(1)) if desc else ""
+        # Some rows lead with button labels and "owner / repo"; keep only the description.
+        text = re.sub(r"^.*?\b" + re.escape(owner) + r"\s*/\s*" + re.escape(repo) + r"\s*", "", text, flags=re.I)
         repos.append({
             "name": m.group(1),
-            "description": strip_tags(desc.group(1)) if desc else "",
+            "description": text,
             "language": lang.group(1).strip() if lang else "",
             "period_stars": int(stars.group(1).replace(",", "")) if stars else 0,
         })
@@ -102,3 +106,13 @@ def usd_amount(text: str, guard: str | None = None) -> float | None:
         except ValueError:
             continue
     return max(amounts) if amounts else None
+
+
+# --- Spam -------------------------------------------------------------------
+
+SPAM_RE = re.compile(r"usdt|\bvcc\b|billing-bypass|bypass-guide|crack(ed)?\b|keygen|airdrop|free-tier-proxy", re.I)
+
+
+def is_spam(name: str, description: str = "") -> bool:
+    """Repos that farm stars to sell payment workarounds, cracks or crypto schemes."""
+    return bool(SPAM_RE.search(name) or SPAM_RE.search(description or ""))
