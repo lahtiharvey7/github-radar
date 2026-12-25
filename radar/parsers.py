@@ -111,7 +111,7 @@ def usd_amount(text: str, guard: str | None = None) -> float | None:
 
 # --- Spam -------------------------------------------------------------------
 
-SPAM_RE = re.compile(r"usdt|\bvcc\b|billing-bypass|bypass-guide|crack(ed)?\b|keygen|airdrop|free-tier-proxy|uncensored|nsfw|activator\b", re.I)
+SPAM_RE = re.compile(r"usdt|\bvcc\b|billing-bypass|bypass-guide|crack(ed)?\b|keygen|airdrop|free-tier-proxy|uncensored|nsfw|hentai|porn|futa\b|成人|activator\b", re.I)
 
 
 def is_spam(name: str, description: str = "") -> bool:
