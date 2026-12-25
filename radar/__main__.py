@@ -16,6 +16,8 @@ from .parsers import diff_offers
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATE = ROOT / "state"
+MAX_ISSUE = 65000  # GitHub rejects issue bodies over 65,536 characters
+SOURCES = ("rising", "breakout", "trending", "topic pulse", "releases", "bounties", "student pack")
 
 
 def load_json(path: pathlib.Path, default):
@@ -40,12 +42,18 @@ def collect(cfg: dict) -> tuple[dict, list[str]]:
     data["rising_week"] = attempt("rising", sources.rising_repos, r["days"], r["min_stars"], r["limit"]) or []
     data["rising_month"] = attempt("breakout", sources.rising_repos, b["days"], b["min_stars"], b["limit"]) or []
     t = cfg["trending"]
+    # A week-old hit would otherwise fill both tables.
+    rising = {row["name"] for row in data["rising_week"]}
+    data["rising_month"] = [row for row in data["rising_month"] if row["name"] not in rising]
     data["trending"] = attempt("trending", sources.trending, t["period"], t["limit"]) or []
     tp = cfg["topic_pulse"]
     if tp["topics"]:
         data["topic_pulse"] = attempt("topic pulse", sources.topic_pulse, tp["topics"], tp["days"], tp["per_topic"]) or {}
     data["releases"] = attempt("releases", sources.recent_releases, cfg["release_watch"], cfg["rising"]["days"]) or []
-    errors += [f"release watch {r['repo']}: {r['error']}" for r in data["releases"] if "error" in r]
+    unavailable = [r for r in data["releases"] if "error" in r]
+    errors += [f"release watch {r['repo']}: {r['error']}" for r in unavailable]
+    if unavailable and len(unavailable) >= len(cfg["release_watch"]):
+        errors.append("releases: no watched repo could be read")
     bo = cfg["bounties"]
     data["bounties"] = attempt("bounties", sources.usd_bounties, bo["days"], bo["min_usd"], bo["limit"]) or []
 
@@ -74,9 +82,14 @@ def file_issue(repo: str, title: str, body: str, label: str) -> str:
                    body={"name": label, "color": "0e8a16", "description": "Weekly GitHub Radar digest"})
     except gh.GitHubError:
         pass  # label already exists
-    for old in gh.get(f"/repos/{repo}/issues", labels=label, state="open", per_page=20):
-        gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})
+    previous = gh.get(f"/repos/{repo}/issues", labels=label, state="open", per_page=20)
+    # File the new digest first: if that fails, last week's stays open.
     issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body, "labels": [label]})
+    for old in previous:
+        try:
+            gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})
+        except gh.GitHubError as err:  # the new digest is out, so its state must still be saved
+            print(f"Could not close #{old['number']}: {err}", file=sys.stderr)
     return issue["html_url"]
 
 
@@ -89,6 +102,8 @@ def main() -> int:
     seen = set(load_json(STATE / "seen.json", []))
     data, errors = collect(cfg)
     body = render(data, seen, errors)
+    if len(body) > MAX_ISSUE:
+        body = body[:MAX_ISSUE].rsplit("\n", 1)[0] + "\n\n_Cut to fit GitHub's size limit. Lower the limits in `config.json` to see everything._"
     title = f"GitHub Radar: week of {data['date']}"
 
     if args.dry_run:
@@ -99,12 +114,17 @@ def main() -> int:
     url = file_issue(repo, title, body, cfg.get("issue_label", "radar"))
     print(f"Filed {url}")
 
+    # Remember only what was actually posted, in case the digest was cut.
+    shown = {name for name in listed_names(data) if f"(https://github.com/{name})" in body}
     STATE.mkdir(exist_ok=True)
-    (STATE / "seen.json").write_text(json.dumps(sorted(seen | listed_names(data)), indent=0))
-    if data.get("_offers"):
+    (STATE / "seen.json").write_text(json.dumps(sorted(seen | shown), indent=0))
+    # Keep the old snapshot if the changes were cut, so next week reports them.
+    if data.get("_offers") and "## Student Developer Pack changes" in body and "## Bounties" in body:
         (STATE / "pack_offers.json").write_text(json.dumps(data["_offers"], indent=1, sort_keys=True))
-    # Fail loudly only if every source failed, so a partial week still files.
-    return 1 if len(errors) >= 6 else 0
+    # Fail loudly only if every source failed, so a partial week still files. One unavailable
+    # repo on the release watch list is not a failed source.
+    enabled = [s for s in SOURCES if {"topic pulse": cfg["topic_pulse"]["topics"], "releases": cfg["release_watch"]}.get(s, True)]
+    return 1 if all(any(e.startswith(f"{s}:") for e in errors) for s in enabled) else 0
 
 
 if __name__ == "__main__":

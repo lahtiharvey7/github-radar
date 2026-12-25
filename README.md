@@ -1,13 +1,13 @@
 # GitHub Radar
 
-Every Monday this repo sweeps all of GitHub and files one issue labeled `radar` with what changed. Last week's issue closes automatically, so the open one is always current.
+Every Monday this repo queries GitHub for what is new and files one issue labeled `radar` with the results. It shows the top matches for each search in the table below, not every repository on GitHub. Last week's issue closes automatically, so the open one is always current.
 
 ## What each digest covers
 
 | Section | Source | Why it matters |
 | --- | --- | --- |
 | Rising new repos | Repos created in the last 7 days, ranked by stars | Spot tools before they are mainstream |
-| Breakout repos | Repos created in the last 30 days with 1,000+ stars | Confirmed momentum, any topic |
+| Breakout repos | Repos created in the last 30 days with 1,000+ stars, minus those already listed above | Confirmed momentum, any topic |
 | Trending | github.com/trending, weekly | What developers are starring right now |
 | Topic pulse | New repos in each topic listed in `config.json` | Coverage of areas you choose |
 | Releases | Recent releases of the repos in `release_watch` | Catch breaking changes in tools you run |
@@ -27,6 +27,16 @@ No dependencies beyond Python 3.10+. Tests: `python -m unittest discover -s test
 ## Change what it sweeps
 
 Edit `config.json`: day windows, star thresholds, topics, the repos to watch for releases, and the minimum bounty in dollars. A push that touches config or code runs the tests only; the next scheduled or manual run uses the new settings.
+
+## Run your own
+
+1. Copy this repository into your account.
+2. Delete everything in `state/` so 🆕 marks what is new to you.
+3. Set your topics and release watch list in `config.json`.
+4. Under **Settings → Actions → General**, allow workflows read and write permissions.
+5. Run it once by hand from the Actions tab.
+
+No API keys are needed; it uses the token GitHub gives every workflow.
 
 ## Cost
 

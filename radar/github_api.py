@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import time
@@ -46,12 +47,19 @@ def request(method: str, path: str, params: dict | None = None, body: dict | Non
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as err:
             # Search API secondary rate limits come back as 403/429: wait and retry.
-            if err.code in (403, 429) and attempt < retries - 1:
+            if err.code in (403, 429) and method == "GET" and attempt < retries - 1:
                 wait = int(err.headers.get("Retry-After") or 20 * (attempt + 1))
                 time.sleep(min(wait, 90))
                 continue
+            if err.code >= 500 and method == "GET" and attempt < retries - 1:
+                time.sleep(5 * (attempt + 1))
+                continue
             detail = err.read().decode(errors="replace")[:300]
             raise GitHubError(f"{method} {url} -> {err.code}: {detail}") from err
+        except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as err:
+            if method != "GET" or attempt == retries - 1:  # never repeat a write that may have landed
+                raise GitHubError(f"{method} {url} failed: {err}") from err
+            time.sleep(5 * (attempt + 1))
     raise GitHubError(f"{method} {url} failed after {retries} attempts")
 
 

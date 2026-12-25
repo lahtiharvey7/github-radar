@@ -1,5 +1,12 @@
+import json
+import pathlib
+import tempfile
 import unittest
+import urllib.error
+from unittest import mock
 
+from radar import __main__ as radar_main
+from radar import github_api as gh
 from radar.digest import render
 from radar.parsers import diff_offers, is_spam, parse_pack_offers, parse_trending, usd_amount
 
@@ -59,6 +66,11 @@ class BountyTests(unittest.TestCase):
         self.assertEqual(usd_amount("[$250] Fix login bug"), 250)
         self.assertEqual(usd_amount("Bounty $1,500 for parser"), 1500)
         self.assertEqual(usd_amount("Reward: 300 USD"), 300)
+        self.assertEqual(usd_amount("Bounty: $2.5k"), 2500)
+        self.assertEqual(usd_amount("$5k USD for the port"), 5000)
+        self.assertEqual(usd_amount("Reward: 1.25k USD"), 1250)
+        self.assertEqual(usd_amount("Reward: 99.50 USD"), 99.5)
+        self.assertEqual(usd_amount("$50 keyboard fix"), 50)
 
     def test_rejects_crypto_and_missing(self):
         self.assertIsNone(usd_amount("Bounty 1 of 3: Contract review - 5 USDC"))
@@ -70,6 +82,7 @@ class BountyTests(unittest.TestCase):
 class SpamTests(unittest.TestCase):
     def test_spam(self):
         self.assertTrue(is_spam("someone/coregold-usdt-vcc-openai-gpt6-billing-bypass-guide"))
+        self.assertTrue(is_spam("x/Uncensored-AI-Image-Video-Generator"))
         self.assertFalse(is_spam("n8n-io/n8n", "Fair-code workflow automation"))
 
 
@@ -88,6 +101,52 @@ class DigestTests(unittest.TestCase):
         text = render({"config": cfg, "date": "d", "rising_week": [row], "pack_diff": None}, {"c/d"}, [])
         self.assertIn("a/b](https://github.com/a/b) 🆕", text)
         self.assertIn("x\\|y", text)
+
+
+class FilingTests(unittest.TestCase):
+    def test_a_cut_digest_only_remembers_what_it_showed(self):
+        cfg = json.loads((radar_main.ROOT / "config.json").read_text())
+        rows = [{"name": f"o/r{i:04d}", "stars": 1, "language": "", "license": "", "description": "d" * 100}
+                for i in range(900)]
+        data = {"config": cfg, "date": "d", "rising_week": rows, "pack_diff": None}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(radar_main, "collect", return_value=(data, [])), \
+                mock.patch.object(radar_main, "file_issue", return_value="u") as filed, mock.patch("builtins.print"), \
+                mock.patch.object(radar_main, "STATE", pathlib.Path(tmp)), mock.patch("sys.argv", ["radar"]), \
+                mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r"):
+            radar_main.main()
+            seen = json.loads((pathlib.Path(tmp) / "seen.json").read_text())
+        body = filed.call_args[0][2]
+        self.assertLess(len(body), 65536)
+        self.assertTrue(0 < len(seen) < 900)
+        self.assertTrue(all(f"/{name})" in body for name in seen))
+
+    def test_exit_code_reports_only_a_total_failure(self):
+        down = mock.Mock(side_effect=gh.GitHubError("down"))
+        cfg = json.loads((radar_main.ROOT / "config.json").read_text())
+        ok = {"rising_repos": [], "trending": [], "topic_pulse": {}, "usd_bounties": [], "pack_offers": {}}
+        for everything_down, expected in ((True, 1), (False, 0)):
+            sources = {n: down if everything_down else mock.Mock(return_value=v) for n, v in ok.items()}
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(radar_main.sources, **sources), \
+                    mock.patch.object(gh, "get", down), mock.patch.object(radar_main, "file_issue", return_value="u"), \
+                    mock.patch.object(radar_main, "STATE", pathlib.Path(tmp)), mock.patch("builtins.print"), \
+                    mock.patch("sys.argv", ["radar"]), mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r"):
+                self.assertTrue(cfg["release_watch"])
+                self.assertEqual(radar_main.main(), expected)
+
+    def test_new_issue_is_filed_before_old_one_closes(self):
+        calls = []
+        with mock.patch.object(gh, "get", return_value=[{"number": 7}]), \
+                mock.patch.object(gh, "request", side_effect=lambda m, p, **k: calls.append((m, p)) or {"html_url": "u"}):
+            radar_main.file_issue("o/r", "t", "b", "radar")
+        self.assertEqual(calls[1:], [("POST", "/repos/o/r/issues"), ("PATCH", "/repos/o/r/issues/7")])
+
+    def test_reads_are_retried_and_writes_are_not(self):
+        for method, expected in (("GET", 3), ("POST", 1)):
+            with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("down")) as opened, \
+                    mock.patch("time.sleep"):
+                with self.assertRaises(gh.GitHubError):
+                    gh.request(method, "/x")
+            self.assertEqual(opened.call_count, expected)
 
 
 if __name__ == "__main__":
