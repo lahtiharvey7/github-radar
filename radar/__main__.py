@@ -50,7 +50,10 @@ def collect(cfg: dict) -> tuple[dict, list[str]]:
     if tp["topics"]:
         data["topic_pulse"] = attempt("topic pulse", sources.topic_pulse, tp["topics"], tp["days"], tp["per_topic"]) or {}
     data["releases"] = attempt("releases", sources.recent_releases, cfg["release_watch"], cfg["rising"]["days"]) or []
-    errors += [f"release watch {r['repo']}: {r['error']}" for r in data["releases"] if "error" in r]
+    unavailable = [r for r in data["releases"] if "error" in r]
+    errors += [f"release watch {r['repo']}: {r['error']}" for r in unavailable]
+    if unavailable and len(unavailable) >= len(cfg["release_watch"]):
+        errors.append("releases: no watched repo could be read")
     bo = cfg["bounties"]
     data["bounties"] = attempt("bounties", sources.usd_bounties, bo["days"], bo["min_usd"], bo["limit"]) or []
 

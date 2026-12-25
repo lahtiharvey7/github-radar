@@ -86,7 +86,7 @@ def _fp(text: str) -> str:
 
 # A dollar amount that is not followed by a crypto ticker (USDC, USDT) or token name.
 USD_RE = re.compile(r"(?:\$\s?(\d[\d,]*(?:\.\d+)?)(k\b)?(?![\d,]*\s*(?:USDC|USDT|JNZ|ETH|SOL))"
-                    r"|(\d[\d,]*)(k)?\s*USD\b(?!C|T))", re.I)
+                    r"|(?<![\d.,])(\d[\d,]*(?:\.\d+)?)(k)?\s*USD\b(?!C|T))", re.I)
 CRYPTO_RE = re.compile(r"\b(usdc|usdt|eth|sol|btc|tokens|jnz|web3|airdrop|crypto)\b", re.I)
 
 

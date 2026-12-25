@@ -1,3 +1,6 @@
+import json
+import pathlib
+import tempfile
 import unittest
 import urllib.error
 from unittest import mock
@@ -65,6 +68,8 @@ class BountyTests(unittest.TestCase):
         self.assertEqual(usd_amount("Reward: 300 USD"), 300)
         self.assertEqual(usd_amount("Bounty: $2.5k"), 2500)
         self.assertEqual(usd_amount("$5k USD for the port"), 5000)
+        self.assertEqual(usd_amount("Reward: 1.25k USD"), 1250)
+        self.assertEqual(usd_amount("Reward: 99.50 USD"), 99.5)
         self.assertEqual(usd_amount("$50 keyboard fix"), 50)
 
     def test_rejects_crypto_and_missing(self):
@@ -99,6 +104,19 @@ class DigestTests(unittest.TestCase):
 
 
 class FilingTests(unittest.TestCase):
+    def test_exit_code_reports_only_a_total_failure(self):
+        down = mock.Mock(side_effect=gh.GitHubError("down"))
+        cfg = json.loads((radar_main.ROOT / "config.json").read_text())
+        ok = {"rising_repos": [], "trending": [], "topic_pulse": {}, "usd_bounties": [], "pack_offers": {}}
+        for everything_down, expected in ((True, 1), (False, 0)):
+            sources = {n: down if everything_down else mock.Mock(return_value=v) for n, v in ok.items()}
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(radar_main.sources, **sources), \
+                    mock.patch.object(gh, "get", down), mock.patch.object(radar_main, "file_issue", return_value="u"), \
+                    mock.patch.object(radar_main, "STATE", pathlib.Path(tmp)), mock.patch("builtins.print"), \
+                    mock.patch("sys.argv", ["radar"]), mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r"):
+                self.assertTrue(cfg["release_watch"])
+                self.assertEqual(radar_main.main(), expected)
+
     def test_new_issue_is_filed_before_old_one_closes(self):
         calls = []
         with mock.patch.object(gh, "get", return_value=[{"number": 7}]), \
