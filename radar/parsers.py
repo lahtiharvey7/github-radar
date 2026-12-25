@@ -85,8 +85,8 @@ def _fp(text: str) -> str:
 # --- Bounties ---------------------------------------------------------------
 
 # A dollar amount that is not followed by a crypto ticker (USDC, USDT) or token name.
-USD_RE = re.compile(r"(?:\$\s?(\d[\d,]*(?:\.\d+)?)(?![\d,]*\s*(?:USDC|USDT|JNZ|ETH|SOL))"
-                    r"|(\d[\d,]*)\s*USD\b(?!C|T))", re.I)
+USD_RE = re.compile(r"(?:\$\s?(\d[\d,]*(?:\.\d+)?)(k\b)?(?![\d,]*\s*(?:USDC|USDT|JNZ|ETH|SOL))"
+                    r"|(\d[\d,]*)(k)?\s*USD\b(?!C|T))", re.I)
 CRYPTO_RE = re.compile(r"\b(usdc|usdt|eth|sol|btc|tokens|jnz|web3|airdrop|crypto)\b", re.I)
 
 
@@ -100,9 +100,10 @@ def usd_amount(text: str, guard: str | None = None) -> float | None:
         return None
     amounts = []
     for m in USD_RE.finditer(text):
-        raw = m.group(1) or m.group(2)
+        raw = m.group(1) or m.group(3)
+        thousands = 1000 if m.group(2) or m.group(4) else 1
         try:
-            amounts.append(float(raw.replace(",", "")))
+            amounts.append(float(raw.replace(",", "")) * thousands)
         except ValueError:
             continue
     return max(amounts) if amounts else None
@@ -110,9 +111,9 @@ def usd_amount(text: str, guard: str | None = None) -> float | None:
 
 # --- Spam -------------------------------------------------------------------
 
-SPAM_RE = re.compile(r"usdt|\bvcc\b|billing-bypass|bypass-guide|crack(ed)?\b|keygen|airdrop|free-tier-proxy", re.I)
+SPAM_RE = re.compile(r"usdt|\bvcc\b|billing-bypass|bypass-guide|crack(ed)?\b|keygen|airdrop|free-tier-proxy|uncensored|nsfw|activator\b", re.I)
 
 
 def is_spam(name: str, description: str = "") -> bool:
-    """Repos that farm stars to sell payment workarounds, cracks or crypto schemes."""
+    """Repos that farm stars to sell payment workarounds, cracks, crypto schemes or adult content."""
     return bool(SPAM_RE.search(name) or SPAM_RE.search(description or ""))

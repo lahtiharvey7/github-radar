@@ -1,5 +1,9 @@
 import unittest
+import urllib.error
+from unittest import mock
 
+from radar import __main__ as radar_main
+from radar import github_api as gh
 from radar.digest import render
 from radar.parsers import diff_offers, is_spam, parse_pack_offers, parse_trending, usd_amount
 
@@ -59,6 +63,9 @@ class BountyTests(unittest.TestCase):
         self.assertEqual(usd_amount("[$250] Fix login bug"), 250)
         self.assertEqual(usd_amount("Bounty $1,500 for parser"), 1500)
         self.assertEqual(usd_amount("Reward: 300 USD"), 300)
+        self.assertEqual(usd_amount("Bounty: $2.5k"), 2500)
+        self.assertEqual(usd_amount("$5k USD for the port"), 5000)
+        self.assertEqual(usd_amount("$50 keyboard fix"), 50)
 
     def test_rejects_crypto_and_missing(self):
         self.assertIsNone(usd_amount("Bounty 1 of 3: Contract review - 5 USDC"))
@@ -70,6 +77,7 @@ class BountyTests(unittest.TestCase):
 class SpamTests(unittest.TestCase):
     def test_spam(self):
         self.assertTrue(is_spam("someone/coregold-usdt-vcc-openai-gpt6-billing-bypass-guide"))
+        self.assertTrue(is_spam("x/Uncensored-AI-Image-Video-Generator"))
         self.assertFalse(is_spam("n8n-io/n8n", "Fair-code workflow automation"))
 
 
@@ -88,6 +96,23 @@ class DigestTests(unittest.TestCase):
         text = render({"config": cfg, "date": "d", "rising_week": [row], "pack_diff": None}, {"c/d"}, [])
         self.assertIn("a/b](https://github.com/a/b) 🆕", text)
         self.assertIn("x\\|y", text)
+
+
+class FilingTests(unittest.TestCase):
+    def test_new_issue_is_filed_before_old_one_closes(self):
+        calls = []
+        with mock.patch.object(gh, "get", return_value=[{"number": 7}]), \
+                mock.patch.object(gh, "request", side_effect=lambda m, p, **k: calls.append((m, p)) or {"html_url": "u"}):
+            radar_main.file_issue("o/r", "t", "b", "radar")
+        self.assertEqual(calls[1:], [("POST", "/repos/o/r/issues"), ("PATCH", "/repos/o/r/issues/7")])
+
+    def test_reads_are_retried_and_writes_are_not(self):
+        for method, expected in (("GET", 3), ("POST", 1)):
+            with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("down")) as opened, \
+                    mock.patch("time.sleep"):
+                with self.assertRaises(gh.GitHubError):
+                    gh.request(method, "/x")
+            self.assertEqual(opened.call_count, expected)
 
 
 if __name__ == "__main__":

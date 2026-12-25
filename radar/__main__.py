@@ -16,6 +16,8 @@ from .parsers import diff_offers
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATE = ROOT / "state"
+MAX_ISSUE = 65000  # GitHub rejects issue bodies over 65,536 characters
+SOURCES = ("rising", "breakout", "trending", "topic pulse", "releases", "bounties", "student pack")
 
 
 def load_json(path: pathlib.Path, default):
@@ -40,6 +42,9 @@ def collect(cfg: dict) -> tuple[dict, list[str]]:
     data["rising_week"] = attempt("rising", sources.rising_repos, r["days"], r["min_stars"], r["limit"]) or []
     data["rising_month"] = attempt("breakout", sources.rising_repos, b["days"], b["min_stars"], b["limit"]) or []
     t = cfg["trending"]
+    # A week-old hit would otherwise fill both tables.
+    rising = {row["name"] for row in data["rising_week"]}
+    data["rising_month"] = [row for row in data["rising_month"] if row["name"] not in rising]
     data["trending"] = attempt("trending", sources.trending, t["period"], t["limit"]) or []
     tp = cfg["topic_pulse"]
     if tp["topics"]:
@@ -74,9 +79,11 @@ def file_issue(repo: str, title: str, body: str, label: str) -> str:
                    body={"name": label, "color": "0e8a16", "description": "Weekly GitHub Radar digest"})
     except gh.GitHubError:
         pass  # label already exists
-    for old in gh.get(f"/repos/{repo}/issues", labels=label, state="open", per_page=20):
+    previous = gh.get(f"/repos/{repo}/issues", labels=label, state="open", per_page=20)
+    # File the new digest first: if that fails, last week's stays open.
+    issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body[:MAX_ISSUE], "labels": [label]})
+    for old in previous:
         gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})
-    issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body, "labels": [label]})
     return issue["html_url"]
 
 
@@ -103,8 +110,9 @@ def main() -> int:
     (STATE / "seen.json").write_text(json.dumps(sorted(seen | listed_names(data)), indent=0))
     if data.get("_offers"):
         (STATE / "pack_offers.json").write_text(json.dumps(data["_offers"], indent=1, sort_keys=True))
-    # Fail loudly only if every source failed, so a partial week still files.
-    return 1 if len(errors) >= 6 else 0
+    # Fail loudly only if every source failed, so a partial week still files. One unavailable
+    # repo on the release watch list is not a failed source.
+    return 1 if all(any(e.startswith(f"{s}:") for e in errors) for s in SOURCES) else 0
 
 
 if __name__ == "__main__":
