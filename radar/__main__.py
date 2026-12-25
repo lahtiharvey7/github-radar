@@ -86,7 +86,10 @@ def file_issue(repo: str, title: str, body: str, label: str) -> str:
     # File the new digest first: if that fails, last week's stays open.
     issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body, "labels": [label]})
     for old in previous:
-        gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})
+        try:
+            gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})
+        except gh.GitHubError as err:  # the new digest is out, so its state must still be saved
+            print(f"Could not close #{old['number']}: {err}", file=sys.stderr)
     return issue["html_url"]
 
 
@@ -115,11 +118,12 @@ def main() -> int:
     shown = {name for name in listed_names(data) if f"(https://github.com/{name})" in body}
     STATE.mkdir(exist_ok=True)
     (STATE / "seen.json").write_text(json.dumps(sorted(seen | shown), indent=0))
-    if data.get("_offers"):
+    # Keep the old snapshot if the changes were cut, so next week reports them.
+    if data.get("_offers") and "## Student Developer Pack changes" in body and "## Bounties" in body:
         (STATE / "pack_offers.json").write_text(json.dumps(data["_offers"], indent=1, sort_keys=True))
     # Fail loudly only if every source failed, so a partial week still files. One unavailable
     # repo on the release watch list is not a failed source.
-    enabled = [s for s in SOURCES if s != "topic pulse" or cfg["topic_pulse"]["topics"]]
+    enabled = [s for s in SOURCES if {"topic pulse": cfg["topic_pulse"]["topics"], "releases": cfg["release_watch"]}.get(s, True)]
     return 1 if all(any(e.startswith(f"{s}:") for e in errors) for s in enabled) else 0
 
 

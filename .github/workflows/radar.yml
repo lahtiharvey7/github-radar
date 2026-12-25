@@ -15,7 +15,8 @@ permissions:
   issues: write
 
 concurrency:
-  group: radar
+  # Pull requests get their own group so they never displace the weekly digest.
+  group: radar-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 
 jobs:
