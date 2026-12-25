@@ -40,4 +40,12 @@ No API keys are needed; it uses the token GitHub gives every workflow.
 
 ## Cost
 
-A run takes about two minutes of Actions time, roughly 8 minutes a month, well inside the private-repo allowance included with GitHub Pro.
+Free in a public repository. In a private one, a run uses about two minutes of your Actions allowance, roughly 8 minutes a month.
+
+## Good to know
+
+The digest lists what is popular, not what is safe or endorsed. The spam filter is a short keyword list and misses things; check a repository before running its code.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
