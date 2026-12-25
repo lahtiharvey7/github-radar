@@ -104,6 +104,22 @@ class DigestTests(unittest.TestCase):
 
 
 class FilingTests(unittest.TestCase):
+    def test_a_cut_digest_only_remembers_what_it_showed(self):
+        cfg = json.loads((radar_main.ROOT / "config.json").read_text())
+        rows = [{"name": f"o/r{i:04d}", "stars": 1, "language": "", "license": "", "description": "d" * 100}
+                for i in range(900)]
+        data = {"config": cfg, "date": "d", "rising_week": rows, "pack_diff": None}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(radar_main, "collect", return_value=(data, [])), \
+                mock.patch.object(radar_main, "file_issue", return_value="u") as filed, mock.patch("builtins.print"), \
+                mock.patch.object(radar_main, "STATE", pathlib.Path(tmp)), mock.patch("sys.argv", ["radar"]), \
+                mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r"):
+            radar_main.main()
+            seen = json.loads((pathlib.Path(tmp) / "seen.json").read_text())
+        body = filed.call_args[0][2]
+        self.assertLess(len(body), 65536)
+        self.assertTrue(0 < len(seen) < 900)
+        self.assertTrue(all(f"/{name})" in body for name in seen))
+
     def test_exit_code_reports_only_a_total_failure(self):
         down = mock.Mock(side_effect=gh.GitHubError("down"))
         cfg = json.loads((radar_main.ROOT / "config.json").read_text())

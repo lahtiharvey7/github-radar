@@ -84,7 +84,7 @@ def file_issue(repo: str, title: str, body: str, label: str) -> str:
         pass  # label already exists
     previous = gh.get(f"/repos/{repo}/issues", labels=label, state="open", per_page=20)
     # File the new digest first: if that fails, last week's stays open.
-    issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body[:MAX_ISSUE], "labels": [label]})
+    issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body, "labels": [label]})
     for old in previous:
         gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})
     return issue["html_url"]
@@ -99,6 +99,8 @@ def main() -> int:
     seen = set(load_json(STATE / "seen.json", []))
     data, errors = collect(cfg)
     body = render(data, seen, errors)
+    if len(body) > MAX_ISSUE:
+        body = body[:MAX_ISSUE].rsplit("\n", 1)[0] + "\n\n_Cut to fit GitHub's size limit. Lower the limits in `config.json` to see everything._"
     title = f"GitHub Radar: week of {data['date']}"
 
     if args.dry_run:
@@ -109,13 +111,16 @@ def main() -> int:
     url = file_issue(repo, title, body, cfg.get("issue_label", "radar"))
     print(f"Filed {url}")
 
+    # Remember only what was actually posted, in case the digest was cut.
+    shown = {name for name in listed_names(data) if f"(https://github.com/{name})" in body}
     STATE.mkdir(exist_ok=True)
-    (STATE / "seen.json").write_text(json.dumps(sorted(seen | listed_names(data)), indent=0))
+    (STATE / "seen.json").write_text(json.dumps(sorted(seen | shown), indent=0))
     if data.get("_offers"):
         (STATE / "pack_offers.json").write_text(json.dumps(data["_offers"], indent=1, sort_keys=True))
     # Fail loudly only if every source failed, so a partial week still files. One unavailable
     # repo on the release watch list is not a failed source.
-    return 1 if all(any(e.startswith(f"{s}:") for e in errors) for s in SOURCES) else 0
+    enabled = [s for s in SOURCES if s != "topic pulse" or cfg["topic_pulse"]["topics"]]
+    return 1 if all(any(e.startswith(f"{s}:") for e in errors) for s in enabled) else 0
 
 
 if __name__ == "__main__":
