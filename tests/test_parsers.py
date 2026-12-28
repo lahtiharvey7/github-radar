@@ -84,6 +84,7 @@ class SpamTests(unittest.TestCase):
         self.assertTrue(is_spam("someone/coregold-usdt-vcc-openai-gpt6-billing-bypass-guide"))
         self.assertTrue(is_spam("x/Uncensored-AI-Image-Video-Generator"))
         self.assertTrue(is_spam("x/Hentai-Park"))
+        self.assertTrue(is_spam("x/ai-image-video-generators-no-filter"))
         self.assertTrue(is_spam("x/content-client", "跨平台成人内容聚合客户端"))
         self.assertFalse(is_spam("n8n-io/n8n", "Fair-code workflow automation"))
 
