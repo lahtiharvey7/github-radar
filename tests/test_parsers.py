@@ -138,9 +138,9 @@ class FilingTests(unittest.TestCase):
     def test_new_issue_is_filed_before_old_one_closes(self):
         calls = []
         with mock.patch.object(gh, "get", return_value=[{"number": 7}]), \
-                mock.patch.object(gh, "request", side_effect=lambda m, p, **k: calls.append((m, p)) or {"html_url": "u"}):
+                mock.patch.object(gh, "request", side_effect=lambda m, p, **k: calls.append((m, p)) or {"html_url": "u", "number": 8}):
             radar_main.file_issue("o/r", "t", "b", "radar")
-        self.assertEqual(calls[1:], [("POST", "/repos/o/r/issues"), ("PATCH", "/repos/o/r/issues/7")])
+        self.assertEqual(calls[1:], [("POST", "/repos/o/r/issues"), ("POST", "/repos/o/r/issues/8/assignees"), ("PATCH", "/repos/o/r/issues/7")])
 
     def test_reads_are_retried_and_writes_are_not(self):
         for method, expected in (("GET", 3), ("POST", 1)):

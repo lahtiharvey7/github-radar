@@ -85,6 +85,10 @@ def file_issue(repo: str, title: str, body: str, label: str) -> str:
     previous = gh.get(f"/repos/{repo}/issues", labels=label, state="open", per_page=20)
     # File the new digest first: if that fails, last week's stays open.
     issue = gh.request("POST", f"/repos/{repo}/issues", body={"title": title, "body": body, "labels": [label]})
+    try:  # assigning the owner is what makes GitHub notify them
+        gh.request("POST", f"/repos/{repo}/issues/{issue['number']}/assignees", body={"assignees": [repo.split("/")[0]]})
+    except gh.GitHubError as err:  # an organization can't be assigned
+        print(f"Could not assign the owner: {err}", file=sys.stderr)
     for old in previous:
         try:
             gh.request("PATCH", f"/repos/{repo}/issues/{old['number']}", body={"state": "closed", "state_reason": "completed"})

@@ -1,6 +1,6 @@
 # GitHub Radar
 
-Every Monday this repo queries GitHub for what is new and files one issue labeled `radar` with the results. It shows the top matches for each search in the table below, not every repository on GitHub. Last week's issue closes automatically, so the open one is always current.
+Every Monday this repo queries GitHub for what is new and files one issue labeled `radar` with the results. It shows the top matches for each search in the table below, not every repository on GitHub. It assigns the issue to the repo's owner so GitHub notifies them. Last week's issue closes automatically, so the open one is always current.
 
 ## What each digest covers
 
